@@ -1,0 +1,693 @@
+/* Reset and base styles */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: #0a0f1e;
+  color: #ffffff;
+  overflow: hidden;
+  height: 100vh;
+}
+
+#root {
+  height: 100vh;
+  width: 100vw;
+}
+
+.app-container {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Toolbar - Responsive Design */
+.toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(10px);
+  padding: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Mobile-first responsive design */
+@media (max-width: 768px) {
+  .toolbar {
+    padding: 8px;
+    gap: 6px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  
+  .toolbar .group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  
+  .toolbar label {
+    font-size: 12px;
+    margin-bottom: 2px;
+  }
+  
+  .toolbar input,
+  .toolbar select,
+  .toolbar button {
+    font-size: 14px;
+    padding: 8px 12px;
+    height: 36px;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1024px) {
+  .toolbar {
+    padding: 10px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  
+  .toolbar .group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 120px;
+  }
+}
+
+@media (min-width: 1025px) {
+  .toolbar {
+    padding: 12px 20px;
+    gap: 12px;
+  }
+  
+  .toolbar .group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 140px;
+  }
+}
+
+.toolbar .group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.toolbar label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.toolbar input,
+.toolbar select {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 8px 12px;
+  color: #ffffff;
+  font-size: 14px;
+  transition: all 0.2s ease;
+}
+
+.toolbar input:focus,
+.toolbar select:focus {
+  outline: none;
+  border-color: #3b82f6;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.toolbar input.invalid {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.toolbar button {
+  background: #3b82f6;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.toolbar button:hover {
+  background: #2563eb;
+  transform: translateY(-1px);
+}
+
+.toolbar button:active {
+  transform: translateY(0);
+}
+
+.toolbar button:disabled {
+  background: #6b7280;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Scene container - Responsive */
+.scene {
+  flex: 1;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Mobile optimizations for 3D scene */
+@media (max-width: 768px) {
+  .scene {
+    height: calc(100vh - 200px); /* Account for toolbar height */
+  }
+}
+
+@media (min-width: 769px) {
+  .scene {
+    height: calc(100vh - 80px); /* Smaller toolbar on desktop */
+  }
+}
+
+/* Scan Panel - Responsive Design */
+.scan-panel {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(10px);
+  padding: 12px;
+  border-radius: 8px;
+  color: #fff;
+  max-width: 360px;
+  z-index: 200;
+}
+
+@media (max-width: 768px) {
+  .scan-panel {
+    position: fixed;
+    top: auto;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    max-width: none;
+    padding: 16px;
+    border-radius: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .scan-panel {
+    bottom: 5px;
+    left: 5px;
+    right: 5px;
+    padding: 12px;
+  }
+}
+
+/* AR Mode - Full Screen Camera Experience */
+.ar-mode {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 1000;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Live camera feed - full screen */
+.ar-camera-feed {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+}
+
+/* Camera status overlay */
+.camera-status-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.camera-status-content {
+  text-align: center;
+  color: white;
+  padding: 40px;
+  max-width: 400px;
+}
+
+.camera-status-content h3 {
+  font-size: 24px;
+  margin-bottom: 16px;
+  color: #00ff00;
+}
+
+.camera-status-content p {
+  font-size: 16px;
+  margin-bottom: 24px;
+  opacity: 0.8;
+  line-height: 1.5;
+}
+
+/* Loading spinner */
+.loading-spinner {
+  width: 50px;
+  height: 50px;
+  border: 4px solid rgba(255, 255, 255, 0.3);
+  border-top: 4px solid #00ff00;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin: 0 auto 20px;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* Retry button */
+.retry-button {
+  background: #dc2626;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 12px 24px;
+  font-size: 16px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.retry-button:hover {
+  background: #b91c1c;
+  transform: translateY(-2px);
+}
+
+/* AR Overlay - Card detection frame and UI */
+.ar-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.1);
+}
+
+/* Card detection frame - larger and more visible */
+.card-detection-frame {
+  width: min(85vw, 500px);
+  aspect-ratio: 1.586 / 1;
+  border: 6px solid #00ff00;
+  border-radius: 16px;
+  position: relative;
+  background: transparent;
+  box-shadow: 0 0 20px rgba(0, 255, 0, 0.3);
+  animation: framePulse 2s infinite;
+}
+
+/* Corner indicators for better visibility */
+.corner-indicator {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+}
+
+.corner-indicator.top-left {
+  top: -6px;
+  left: -6px;
+  border-top: 6px solid #00ff00;
+  border-left: 6px solid #00ff00;
+  border-radius: 6px 0 0 0;
+}
+
+.corner-indicator.top-right {
+  top: -6px;
+  right: -6px;
+  border-top: 6px solid #00ff00;
+  border-right: 6px solid #00ff00;
+  border-radius: 0 6px 0 0;
+}
+
+.corner-indicator.bottom-left {
+  bottom: -6px;
+  left: -6px;
+  border-bottom: 6px solid #00ff00;
+  border-left: 6px solid #00ff00;
+  border-radius: 0 0 0 6px;
+}
+
+.corner-indicator.bottom-right {
+  bottom: -6px;
+  right: -6px;
+  border-bottom: 6px solid #00ff00;
+  border-right: 6px solid #00ff00;
+  border-radius: 0 0 6px 0;
+}
+
+/* AR Instructions */
+.ar-instructions {
+  position: absolute;
+  bottom: 120px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  color: white;
+  background: rgba(0, 0, 0, 0.7);
+  padding: 16px 24px;
+  border-radius: 12px;
+  backdrop-filter: blur(10px);
+  max-width: 90%;
+}
+
+.ar-instructions h3 {
+  font-size: 18px;
+  margin-bottom: 8px;
+  color: #00ff00;
+}
+
+.ar-instructions p {
+  font-size: 14px;
+  margin-bottom: 12px;
+  opacity: 0.9;
+}
+
+/* Status indicator */
+.ar-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ar-status-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #00ff00;
+}
+
+.ar-status-dot.detecting {
+  background: #ffaa00;
+  animation: pulse 1s infinite;
+}
+
+.ar-status-dot.detected {
+  background: #00ff00;
+  animation: pulse 0.5s infinite;
+}
+
+/* AR Controls */
+.ar-controls {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 3;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ar-controls button {
+  background: rgba(0, 0, 0, 0.7);
+  color: white;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  backdrop-filter: blur(10px);
+}
+
+.ar-controls button:hover {
+  background: rgba(0, 0, 0, 0.8);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.ar-controls button.close {
+  background: rgba(220, 38, 38, 0.8);
+  border-color: #dc2626;
+}
+
+.ar-controls button.close:hover {
+  background: rgba(220, 38, 38, 0.9);
+}
+
+/* Detection results overlay */
+.detection-overlay {
+  position: absolute;
+  top: 80px;
+  right: 20px;
+  background: rgba(0, 0, 0, 0.8);
+  border: 1px solid #00ff00;
+  border-radius: 12px;
+  padding: 16px;
+  max-width: 300px;
+  backdrop-filter: blur(10px);
+  z-index: 3;
+}
+
+.detection-overlay h4 {
+  color: #00ff00;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.detection-data {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.detection-data strong {
+  color: #00ff00;
+}
+
+/* Hidden elements */
+.hidden {
+  display: none !important;
+}
+
+/* Video and canvas elements for processing */
+.processing-video,
+.processing-canvas {
+  position: absolute;
+  top: -9999px;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Animations */
+@keyframes pulse {
+  0% { opacity: 1; }
+  50% { opacity: 0.5; }
+  100% { opacity: 1; }
+}
+
+@keyframes framePulse {
+  0% { box-shadow: 0 0 20px rgba(0, 255, 0, 0.3); }
+  50% { box-shadow: 0 0 30px rgba(0, 255, 0, 0.5); }
+  100% { box-shadow: 0 0 20px rgba(0, 255, 0, 0.3); }
+}
+
+/* Mobile responsive adjustments */
+@media (max-width: 768px) {
+  .card-detection-frame {
+    width: 90vw;
+  }
+  
+  .ar-instructions {
+    bottom: 100px;
+    padding: 12px 16px;
+  }
+  
+  .ar-instructions h3 {
+    font-size: 16px;
+  }
+  
+  .ar-instructions p {
+    font-size: 13px;
+  }
+  
+  .ar-controls {
+    top: 10px;
+    left: 10px;
+    gap: 8px;
+  }
+  
+  .ar-controls button {
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+  
+  .detection-overlay {
+    top: 60px;
+    right: 10px;
+    left: 10px;
+    max-width: none;
+  }
+  
+  .camera-status-content {
+    padding: 20px;
+  }
+  
+  .camera-status-content h3 {
+    font-size: 20px;
+  }
+  
+  .camera-status-content p {
+    font-size: 14px;
+  }
+}
+
+/* Control panel - Responsive */
+.control-panel {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(10px);
+  padding: 12px;
+  border-radius: 8px;
+  color: #fff;
+  max-width: 360px;
+  z-index: 200;
+}
+
+@media (max-width: 768px) {
+  .control-panel {
+    position: fixed;
+    top: auto;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    max-width: none;
+    padding: 16px;
+    border-radius: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .control-panel {
+    bottom: 5px;
+    left: 5px;
+    right: 5px;
+    padding: 12px;
+  }
+}
+
+.control-panel button {
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 16px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.2s ease;
+}
+
+.control-panel button:hover {
+  background: #1d4ed8;
+}
+
+.control-panel button:disabled {
+  background: #6b7280;
+  cursor: not-allowed;
+}
+
+.control-panel button.stop {
+  background: #dc2626;
+}
+
+.control-panel button.stop:hover {
+  background: #b91c1c;
+}
+
+/* Status text */
+.status-text {
+  font-size: 12px;
+  color: #9ca3af;
+  margin-bottom: 4px;
+}
+
+/* Error messages */
+.error-message {
+  color: #ef4444;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+/* ARScene compatibility classes */
+.ar-mode-container {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 1000;
+  background: #000;
+}
+
+.ar-video {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+}
+
+.ar-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+}
