@@ -45,7 +45,7 @@ export interface AppState {
   setIsProcessing: (processing: boolean) => void
 }
 
-export const useApp = create<AppState>()((set, get) => ({
+export const useApp = create<AppState>()((set) => ({
   // Card detection
   scannedCard: undefined,
   setScannedCard: (card) => set({ scannedCard: card }),

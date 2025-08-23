@@ -1,0 +1,336 @@
+Build Brief: Web AR Credit-Card Detection with On-Card Bubble Overlays
+Goal / User Story
+
+When a user places a physical credit/debit card in front of the camera, the web app automatically detects and tracks the card in AR, shows three bubble overlays pinned to the card (Perks, Transactions, Balance).
+
+Bubbles are disabled until card details are fetched from backend.
+
+After data loads, bubbles enable.
+
+Tapping Transactions shows the five most recent transactions in a small panel that stays attached to the card.
+
+Tapping Balance shows current balance/limit.
+
+PAN must never be stored or logged; only the last 4 digits may be displayed.
+
+Platform & Target
+
+Web (mobile-first). Must work on:
+
+Chrome/Edge/Firefox on Android (WebXR where available).
+
+iOS Safari 16+ (fallback to OpenCV.js; WebXR image tracking support varies).
+
+Performance target: ≥ 30 FPS on mid-range Android.
+
+Tech Stack (preferred)
+
+Frontend: TypeScript, Vite, React + Three.js for rendering AR overlays.
+
+Tracking options (choose best available at runtime):
+
+WebXR Image Tracking (if supported) for planar tracking.
+
+Fallback: OpenCV.js (WASM) rectangular detection + solvePnP pose estimation.
+
+Optional robust path: ONNX Runtime Web (WebGPU > WASM) with a tiny detector (card + 4 keypoints).
+
+OCR: Tesseract.js (WASM) on-device only. Extract PAN (mask immediately), name, expiry if present.
+
+Workers: Web Workers for OpenCV/OCR/ML to keep UI thread smooth.
+
+State: Zustand or Redux Toolkit.
+
+Styling: Tailwind.
+
+Build: Vite, code-split workers and heavy libs.
+
+Testing: Playwright for E2E (camera mocked), Vitest for unit tests.
+
+Telemetry: Client perf metrics only (FPS, detection latency). No card data in logs.
+
+High-Level Architecture
+
+Camera & Session
+
+getUserMedia({ video: { facingMode: 'environment' } })
+
+If WebXR Image Tracking available, start XR session with a generic card reference OR runtime-learned planar target (if supported). Else use raw frames to OpenCV worker.
+
+Detection & Pose
+
+Detect a near-rect at card aspect ratio (85.60 × 53.98 mm ≈ 1.586:1) via edges + contours.
+
+Estimate pose with solvePnP using real-world card corner points (units: meters).
+
+Between heavy detections, track corners via KLT optical flow to stabilize.
+
+OCR (in worker)
+
+Run after confident card lock (area/ratio/quality thresholds).
+
+Extract text; immediately mask PAN to **** **** **** 1234 in memory.
+
+Compute card fingerprint (hash of masked PAN + expiry + rough card design features) to query backend without ever sending full PAN.
+
+Backend Query
+
+POST /api/card/resolve with fingerprint + last4 + expiry (optional) → return tokenized card_id and display-safe metadata.
+
+Then GET /api/card/{id}/summary and GET /api/card/{id}/transactions?limit=5.
+
+Overlay Rendering
+
+Create a Three.js Plane the size of the card; parent bubble sprites to fixed local positions.
+
+Bubbles initially disabled (dimmed + no onClick).
+
+When data ready, enable and wire actions:
+
+Transactions → open anchored panel listing 5 items.
+
+Balance → show current balance/limit in anchored panel.
+
+Perks → static/remote perks list.
+
+Stabilization
+
+Smooth pose with EMA/Kalman; clamp sudden jumps; hide overlays if tracking confidence < threshold.
+
+UI/UX Requirements
+
+States
+
+Idle: Camera permission prompt.
+
+Scanning: “Align your card in view” tip; show soft rectangle hint.
+
+Locked (loading): Bubbles visible but disabled (reduced opacity, spinner).
+
+Ready: Bubbles enabled; tap to toggle anchored panels.
+
+Lost tracking: Fade bubbles; show “Move back into view”; auto-reacquire.
+
+Bubbles
+
+Three circular buttons: Perks, Transactions, Balance.
+
+Must stay pinned to the card (child of card plane in 3D).
+
+Tap tolerance for small movement (debounce 150 ms).
+
+Panels
+
+Minimal, readable card-attached panel (Plane + CSS-in-3D or Canvas texture).
+
+Transactions panel shows 5 rows: merchant, amount, date, status.
+
+Balance panel shows available / total, updated timestamp.
+
+Panels close on outside tap or bubble re-tap.
+
+Security, Privacy, Compliance (Do/Don’t)
+
+DO
+
+Run detection/OCR fully on device.
+
+Immediately mask PAN (last 4 only in memory/state/UI).
+
+Send only hashed fingerprint + last4 + expiry to backend.
+
+Use HTTPS and CSP.
+
+Redact frames in crash reports (collect none).
+
+DON’T
+
+Don’t store or log full PAN/CVV/track data anywhere.
+
+Don’t send raw camera frames off-device.
+
+Don’t cache OCR text unmasked.
+
+Don’t allow screenshots of sensitive panels on mobile if you can hint (best-effort).
+
+API Contracts (example)
+POST /api/card/resolve
+Body: {
+  "fingerprint": "sha256(masked_pan|expiry|design_hash)",
+  "last4": "1234",
+  "expiry": "12/27"   // optional
+}
+Resp: {
+  "card_id": "tok_abc123",
+  "brand": "VISA",
+  "holder_display": "A. Sharma",
+  "perks": ["5% fuel cashback", "Lounge x2/qtr"]
+}
+
+GET /api/card/{card_id}/summary
+Resp: {
+  "balance": 15430.25,
+  "credit_limit": 200000,
+  "currency": "INR",
+  "updated_at": "2025-08-24T12:10:00Z"
+}
+
+GET /api/card/{card_id}/transactions?limit=5
+Resp: {
+  "items": [
+    {"id":"t1","merchant":"Swiggy","amount":-429.00,"currency":"INR","date":"2025-08-23","status":"posted"},
+    {"id":"t2","merchant":"Uber","amount":-212.50,"currency":"INR","date":"2025-08-22","status":"posted"}
+  ]
+}
+
+Feature Flags & Fallbacks
+
+xr.imageTracking: use WebXR image tracking.
+
+cv.rectTracker: OpenCV rectangle + PnP.
+
+ml.keypointDetector: ONNX model with 4-corner keypoints.
+
+ocr.enabled: Tesseract worker.
+
+At runtime, select the fastest supported path; show a basic 2D HUD if 3D tracking unavailable.
+
+Implementation Tasks (Cursor can scaffold)
+
+Project Setup
+
+Vite + React + TS + Tailwind + Zustand.
+
+Create workers/ for cvWorker.ts, ocrWorker.ts, (optional) mlWorker.ts.
+
+Camera Module
+
+Permissions, start/stop, frame read to OffscreenCanvas.
+
+Tracking Module
+
+WebXR path with image tracking anchors → pose → Three.js.
+
+Fallback OpenCV path:
+
+Edge/contour → quad selection (aspect ~1.586 ± 15%).
+
+Corner ordering (TL, TR, BR, BL) + solvePnP.
+
+Optical flow between detections; confidence score.
+
+Scene Module
+
+Three.js renderer, card plane (0.0856 × 0.05398 m).
+
+Bubble sprites; disabled/enabled styles and hit-testing.
+
+Anchored panels for Balance/Transactions.
+
+State & Services
+
+card.state: { tracking: 'idle'|'scanning'|'locked'|'lost', confidence, pose }
+
+data.state: { status: 'idle'|'loading'|'ready'|'error', last4, cardId, balance, txns[] }
+
+API client with typed contracts, retries, abort signals.
+
+OCR Flow
+
+Trigger once tracking.confidence >= 0.8 & stable for 500 ms.
+
+Regex PAN groups; immediate masking; compute fingerprint; dispatch backend calls.
+
+Accessibility
+
+On-screen textual hints; keyboard triggers for bubbles; focus rings; prefers-reduced-motion respected.
+
+Perf
+
+Process frames at 640p in worker; render at device res.
+
+Throttle OCR to once per lock; debounce 2s between attempts.
+
+Error Handling
+
+No card found → hint overlay.
+
+Backend error → bubbles remain disabled; show tooltip “Retry”.
+
+Tracking lost → fade overlays; auto-retry OCR only if card changes.
+
+Acceptance Criteria (must pass)
+
+Detects a standard card held at 15–80° tilt and 20–70 cm distance; overlays remain glued to card with <10 px drift.
+
+Bubbles render within 300 ms after card lock; are disabled until data arrives.
+
+After backend responds, bubbles enable; Transactions opens 5 items; Balance shows formatted amount.
+
+No logs contain PAN/CVV; devtools network tab shows only hashed fingerprint, last4, expiry.
+
+FPS ≥ 30 on Pixel 6 with transactions panel open; main thread long-task budget < 50 ms/frame.
+
+Works offline up to detection (backend calls obviously fail but UI handles gracefully).
+
+Do/Don’t Quick List
+
+Do
+
+Use workers for OpenCV/OCR/ML.
+
+Mask PAN everywhere; store only last4.
+
+Smooth pose and gate UI on a confidence threshold.
+
+Provide a clear “Move the card closer” hint.
+
+Don’t
+
+Block UI on permission denial; show a clear re-enable flow.
+
+Tie UI clicks directly to noisy pose; debounce and raycast carefully.
+
+Send images or full OCR text to backend.
+
+Repo Structure
+/src
+  /components   // Bubbles, Panels, HUD
+  /ar           // threeScene, hitTest, bubbleAnchors
+  /tracking     // xrTracker.ts, cvTracker.ts
+  /workers      // cvWorker.ts, ocrWorker.ts, mlWorker.ts
+  /state        // store.ts (Zustand), selectors
+  /services     // apiClient.ts, fingerprint.ts
+  /utils        // math, smoothing, logger (redacted)
+
+Sample Bubble Interaction Contract
+
+onBubbleClick(type):
+
+if data.status !== 'ready' → ignore + shake animation.
+
+else:
+
+type === 'transactions' → toggle transactions panel (request once, cache).
+
+type === 'balance' → toggle balance panel.
+
+type === 'perks' → toggle perks panel (from summary).
+
+Test Plan (automatable)
+
+Mock camera frames (static images of cards at multiple angles).
+
+Unit: quad ordering, PnP correctness, masking, fingerprint hash.
+
+E2E: flow from detection → OCR → disabled → enabled → panel open; simulate backend 200/500/timeout.
+
+Copy Snippets Cursor Can Start From
+
+Card dimensions: width=0.0856, height=0.05398 meters.
+
+Aspect tolerance: 1.586 ± 0.15.
+
+Confidence = weighted combo of: quad area %, rectangularity, optical-flow consistency, PnP reprojection error.
+
+If anything above is unsupported on a target browser, gracefully fall back to 2D HUD mode (screen-space bubbles over a locked 2D homography) with the same enable/disable behavior.

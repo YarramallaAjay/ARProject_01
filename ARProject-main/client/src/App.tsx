@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react'
-import './App.css'
-import { useApp } from './store'
+import { useState } from 'react'
 import ARScene from './ARScene'
+import './App.css'
 
 export default function App() {
   const [arMode, setArMode] = useState(false)
