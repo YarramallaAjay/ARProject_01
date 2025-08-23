@@ -1,145 +1,317 @@
-import { useEffect, useRef, useState, Suspense, useCallback } from 'react'
-import { Canvas } from '@react-three/fiber'
-import { OrbitControls, Text, Html } from '@react-three/drei'
-import * as THREE from 'three'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import { useApp } from './store'
+import { runOCR } from './ocr'
+import { fetchCardPerks, fetchCardBalance, fetchRecentTransactions, fetchUserDetails } from './api'
 
-// Processing states
-type ProcessingState = 'idle' | 'detecting' | 'processing' | 'completed' | 'failed'
+interface ARSceneProps {
+  onExit: () => void
+}
 
-// 3D Card Component for AR - Only show when no physical card detected AND scanning is complete
-function ARCard3D({ isPhysicalCardVisible, scannedCard, processingState }: { 
-  isPhysicalCardVisible: boolean, 
-  scannedCard: any,
-  processingState: ProcessingState
+// AR Overlay Component
+function AROverlay({ overlay, onClick }: { 
+  overlay: any, 
+  onClick: () => void 
 }) {
-  const theme = useApp((s) => s.theme)
-  const name = useApp((s) => s.name)
-  const number = useApp((s) => s.number)
-  const scanned = useApp((s) => s.scanned)
-  
-  // NEVER show 3D card if physical card is visible OR if we're still processing
-  if (isPhysicalCardVisible || processingState === 'detecting' || processingState === 'processing') {
-    console.log('ARCard3D: Not showing - Physical card visible or still processing')
-    return null
+  const getOverlayIcon = (type: string) => {
+    switch (type) {
+      case 'perks': return '🎁'
+      case 'balance': return '💰'
+      case 'transactions': return '📊'
+      case 'userDetails': return '👤'
+      default: return '💫'
+    }
   }
-  
-  // Only show 3D card if scanning is completed
-  if (processingState !== 'completed') {
-    console.log('ARCard3D: Not showing - Processing not completed')
-    return null
+
+  const getOverlayColor = (type: string) => {
+    switch (type) {
+      case 'perks': return '#8b5cf6'
+      case 'balance': return '#10b981'
+      case 'transactions': return '#3b82f6'
+      case 'userDetails': return '#f59e0b'
+      default: return '#6b7280'
+    }
   }
-  
-  console.log('ARCard3D: Showing 3D card - All conditions met')
-  
-  // Card dimensions and colors
-  const cardDims = { width: 1.6, height: 1.0, thickness: 0.01 }
-  const themeColors = {
-    midnight: { primary: '#1e3a8a', secondary: '#3b82f6' },
-    sunset: { primary: '#f59e0b', secondary: '#fbbf24' },
-    neon: { primary: '#8b5cf6', secondary: '#a78bfa' },
-    minimal: { primary: '#374151', secondary: '#6b7280' },
-    carbon: { primary: '#111827', secondary: '#374151' }
-  }
-  
-  const colors = themeColors[theme] || themeColors.midnight
-  
+
   return (
-    <group>
-      {/* Main card body */}
-      <mesh position={[0, 0, 0]}>
-        <boxGeometry args={[cardDims.width, cardDims.height, cardDims.thickness]} />
-        <meshStandardMaterial color={colors.primary} />
-      </mesh>
-      
-      {/* Card chip */}
-      <mesh position={[-0.6, 0.3, cardDims.thickness / 2 + 0.001]}>
-        <boxGeometry args={[0.15, 0.15, 0.02]} />
-        <meshStandardMaterial color="#d4af37" />
-      </mesh>
-      
-      {/* Bank name */}
-      <Text
-        position={[0, 0.3, cardDims.thickness / 2 + 0.001]}
-        fontSize={0.08}
-        color="white"
-        anchorX="center"
-        anchorY="middle"
-      >
-        {scanned?.bankName || scannedCard?.bankName || "Ajay Co-operative Bank"}
-      </Text>
-      
-      {/* Card number */}
-      <Text
-        position={[-0.6, 0, cardDims.thickness / 2 + 0.001]}
-        fontSize={0.12}
-        color="white"
-        anchorX="left"
-        anchorY="middle"
-        maxWidth={1.2}
-      >
-        {scanned?.cardNumber || scannedCard?.cardNumber || number || "4242 4242 4242 4242"}
-      </Text>
-      
-      {/* Cardholder name */}
-      <Text
-        position={[-0.6, -0.3, cardDims.thickness / 2 + 0.001]}
-        fontSize={0.06}
-        color="white"
-        anchorX="left"
-        anchorY="middle"
-      >
-        {scanned?.cardholderName || scannedCard?.cardholderName || name || "JANE DOE"}
-      </Text>
-      
-      {/* Expiry date */}
-      <Text
-        position={[0.6, -0.3, cardDims.thickness / 2 + 0.001]}
-        fontSize={0.06}
-        color="white"
-        anchorX="right"
-        anchorY="middle"
-      >
-        {scanned?.expiry || scannedCard?.expiry || "12/25"}
-      </Text>
-      
-      {/* Rim glow effect */}
-      <mesh position={[0, 0, 0]}>
-        <boxGeometry args={[cardDims.width + 0.02, cardDims.height + 0.02, cardDims.thickness + 0.01]} />
-        <meshBasicMaterial color={colors.secondary} transparent opacity={0.3} />
-      </mesh>
-    </group>
+    <div
+      className="ar-overlay-bubble"
+      style={{
+        position: 'absolute',
+        left: overlay.position.x,
+        top: overlay.position.y,
+        backgroundColor: getOverlayColor(overlay.type),
+        transform: 'translate(-50%, -50%)',
+        zIndex: 1000,
+        cursor: 'pointer'
+      }}
+      onClick={onClick}
+    >
+      <div className="overlay-icon">{getOverlayIcon(overlay.type)}</div>
+      <div className="overlay-label">{overlay.type}</div>
+    </div>
   )
 }
 
-export default function ARScene() {
+// Expanded Overlay Content
+function ExpandedOverlay({ overlay, onClose }: { 
+  overlay: any, 
+  onClose: () => void 
+}) {
+  const [data, setData] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  // Fetch data when overlay is expanded
+  useEffect(() => {
+    if (overlay.isExpanded && !data) {
+      fetchOverlayData()
+    }
+  }, [overlay.isExpanded, overlay.type, data])
+
+  const fetchOverlayData = async () => {
+    try {
+      setLoading(true)
+      setError(null)
+      
+      switch (overlay.type) {
+        case 'perks':
+          const perks = await fetchCardPerks()
+          setData(perks)
+          break
+        case 'balance':
+          const balance = await fetchCardBalance()
+          setData(balance)
+          break
+        case 'transactions':
+          const transactions = await fetchRecentTransactions()
+          setData(transactions)
+          break
+        case 'userDetails':
+          const userDetails = await fetchUserDetails()
+          setData(userDetails)
+          break
+        default:
+          setError('Unknown overlay type')
+      }
+    } catch (err) {
+      console.error('Error fetching overlay data:', err)
+      setError(err instanceof Error ? err.message : 'Failed to fetch data')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const renderContent = () => {
+    if (loading) {
+      return (
+        <div className="overlay-content loading">
+          <div className="loading-spinner"></div>
+          <p>Loading {overlay.type}...</p>
+        </div>
+      )
+    }
+
+    if (error) {
+      return (
+        <div className="overlay-content error">
+          <h3>❌ Error</h3>
+          <p>{error}</p>
+          <button onClick={fetchOverlayData} className="retry-button">
+            Retry
+          </button>
+        </div>
+      )
+    }
+
+    switch (overlay.type) {
+      case 'perks':
+        return (
+          <div className="overlay-content perks">
+            <h3>🎁 Card Perks</h3>
+            <div className="perks-list">
+              {data?.map((perk: any) => (
+                <div key={perk.id} className="perk-item">
+                  <span className="perk-icon">{perk.icon}</span>
+                  <div className="perk-details">
+                    <span className="perk-name">{perk.name}</span>
+                    <span className="perk-description">{perk.description}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      
+      case 'balance':
+        return (
+          <div className="overlay-content balance">
+            <h3>💰 Account Balance</h3>
+            <div className="balance-info">
+              <div className="balance-amount">₹{data?.currentBalance?.toLocaleString() || '0'}</div>
+              <div className="balance-details">
+                <div className="detail-item">
+                  <span>Available Credit:</span>
+                  <span>₹{data?.availableCredit?.toLocaleString() || '0'}</span>
+                </div>
+                <div className="detail-item">
+                  <span>Credit Limit:</span>
+                  <span>₹{data?.creditLimit?.toLocaleString() || '0'}</span>
+                </div>
+                <div className="detail-item">
+                  <span>Due Date:</span>
+                  <span>{data?.dueDate ? new Date(data.dueDate).toLocaleDateString() : 'N/A'}</span>
+                </div>
+                <div className="detail-item">
+                  <span>Minimum Due:</span>
+                  <span>₹{data?.minimumDue?.toLocaleString() || '0'}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      
+      case 'transactions':
+        return (
+          <div className="overlay-content transactions">
+            <h3>📊 Recent Transactions</h3>
+            <div className="transactions-list">
+              {data?.map((transaction: any) => (
+                <div key={transaction.id} className="transaction-item">
+                  <span className="transaction-icon">
+                    {transaction.category === 'shopping' ? '🛒' :
+                     transaction.category === 'fuel' ? '⛽' :
+                     transaction.category === 'food' ? '🍕' :
+                     transaction.category === 'entertainment' ? '🎬' :
+                     transaction.category === 'transport' ? '🚗' : '💳'}
+                  </span>
+                  <div className="transaction-details">
+                    <span className="merchant">{transaction.merchant}</span>
+                    <span className="date">
+                      {new Date(transaction.date).toLocaleDateString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                      })}
+                    </span>
+                  </div>
+                  <span className="amount">₹{Math.abs(transaction.amount).toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      
+      case 'userDetails':
+        return (
+          <div className="overlay-content user-details">
+            <h3>👤 Cardholder Details</h3>
+            <div className="user-info">
+              <div className="info-item">
+                <span className="label">Name:</span>
+                <span className="value">{data?.name || 'N/A'}</span>
+              </div>
+              <div className="info-item">
+                <span className="label">Card Type:</span>
+                <span className="value">{data?.cardType || 'N/A'}</span>
+              </div>
+              <div className="info-item">
+                <span className="label">Member Since:</span>
+                <span className="value">
+                  {data?.memberSince ? new Date(data.memberSince).toLocaleDateString('en-IN', {
+                    month: 'long',
+                    year: 'numeric'
+                  }) : 'N/A'}
+                </span>
+              </div>
+              <div className="info-item">
+                <span className="label">Status:</span>
+                <span className={`value status-${data?.status?.toLowerCase() || 'unknown'}`}>
+                  {data?.status || 'N/A'}
+                </span>
+              </div>
+              <div className="info-item">
+                <span className="label">Card Number:</span>
+                <span className="value">{data?.cardNumber || 'N/A'}</span>
+              </div>
+              <div className="info-item">
+                <span className="label">Expiry Date:</span>
+                <span className="value">{data?.expiryDate || 'N/A'}</span>
+              </div>
+            </div>
+          </div>
+        )
+      
+      default:
+        return <div>No content available</div>
+    }
+  }
+
+  return (
+    <div className="expanded-overlay">
+      <div className="overlay-header">
+        <button className="close-button" onClick={onClose}>×</button>
+      </div>
+      {renderContent()}
+    </div>
+  )
+}
+
+export default function ARScene({ onExit }: ARSceneProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const overlayContainerRef = useRef<HTMLDivElement>(null)
+  
   const [isARReady, setIsARReady] = useState(false)
   const [isStreaming, setIsStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [show3D, setShow3D] = useState(false)
   const [cameraPermission, setCameraPermission] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>('unknown')
-  const [isPhysicalCardVisible, setIsPhysicalCardVisible] = useState(false)
-  const [scannedCardData, setScannedCardData] = useState<any>(null)
-  const [cardDetectionMode, setCardDetectionMode] = useState<'front' | 'back' | 'none'>('none')
-  const [processingState, setProcessingState] = useState<ProcessingState>('idle')
-  const [detectionProgress, setDetectionProgress] = useState(0)
-  const scanned = useApp((s) => s.scanned)
-  const name = useApp((s) => s.name)
-  const number = useApp((s) => s.number)
+  
+  // Store state
+  const {
+    scannedCard,
+    setScannedCard,
+    overlays,
+    addOverlay,
+    updateOverlay,
+    removeOverlay,
+    toggleOverlay,
+    isARActive,
+    setIsARActive,
+    isCardDetected,
+    setIsCardDetected,
+    isProcessing,
+    setIsProcessing
+  } = useApp()
 
-  // Check WebGL support
-  const checkWebGLSupport = useCallback(() => {
+  // AR tracking state
+  const [cardPosition, setCardPosition] = useState<{ x: number; y: number } | null>(null)
+  const [cardDimensions, setCardDimensions] = useState<{ width: number; height: number } | null>(null)
+  const [screenshotInterval, setScreenshotInterval] = useState<number | null>(null)
+
+  // Check WebAR support
+  const checkWebARSupport = useCallback(() => {
     try {
+      // Check for WebGL support
       const canvas = document.createElement('canvas')
       const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl')
       if (!gl) {
         throw new Error('WebGL not supported')
       }
+
+      // Check for camera support
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('Camera access not supported')
+      }
+
+      // Check for device motion/orientation (for AR-like features)
+      if (!window.DeviceMotionEvent && !window.DeviceOrientationEvent) {
+        console.warn('Device motion/orientation not supported - limited AR features')
+      }
+
       return true
     } catch (err) {
-      console.error('WebGL check failed:', err)
+      console.error('WebAR support check failed:', err)
       return false
     }
   }, [])
@@ -159,54 +331,81 @@ export default function ARScene() {
     }
   }, [])
 
-  // Simplified but effective card detection
+  // Initialize AR overlays
+  const initializeOverlays = useCallback(() => {
+    if (!cardPosition || !cardDimensions) return
+
+    const overlayTypes: Array<'perks' | 'balance' | 'transactions' | 'userDetails'> = ['perks', 'balance', 'transactions', 'userDetails']
+    const overlayPositions = [
+      { x: cardPosition.x - cardDimensions.width * 0.3, y: cardPosition.y - cardDimensions.height * 0.4 },
+      { x: cardPosition.x + cardDimensions.width * 0.3, y: cardPosition.y - cardDimensions.height * 0.4 },
+      { x: cardPosition.x - cardDimensions.width * 0.3, y: cardPosition.y + cardDimensions.height * 0.4 },
+      { x: cardPosition.x + cardDimensions.width * 0.3, y: cardPosition.y + cardDimensions.height * 0.4 }
+    ]
+
+    overlayTypes.forEach((type, index) => {
+      const overlay = {
+        id: `${type}-${Date.now()}`,
+        type,
+        position: overlayPositions[index],
+        isVisible: true,
+        isExpanded: false,
+        data: {}
+      }
+      addOverlay(overlay)
+    })
+  }, [cardPosition, cardDimensions, addOverlay])
+
+  // Enhanced card detection with Rupay focus
   const detectCard = useCallback((ctx: CanvasRenderingContext2D, width: number, height: number) => {
     try {
-      console.log('Starting card detection...')
-      setProcessingState('detecting')
-      
-      // Define the detection area (center 60% of the screen)
+      // Define the detection area (center 70% of the screen)
       const centerX = width / 2
       const centerY = height / 2
-      const detectionWidth = width * 0.6
-      const detectionHeight = height * 0.4
+      const detectionWidth = width * 0.7
+      const detectionHeight = height * 0.5
       const startX = centerX - detectionWidth / 2
       const startY = centerY - detectionHeight / 2
       
-      // Get image data from the detection area only
+      // Get image data from the detection area
       const imageData = ctx.getImageData(startX, startY, detectionWidth, detectionHeight)
       const data = imageData.data
       
       let cardPixels = 0
       let totalPixels = detectionWidth * detectionHeight
       let edgePixels = 0
+      let rupayPixels = 0
       
-      // Analyze pixels in the detection area
+      // Analyze pixels for card-like features and Rupay-specific colors
       for (let i = 0; i < data.length; i += 4) {
         const r = data[i]
         const g = data[i + 1]
         const b = data[i + 2]
         
-        // More sensitive card-like color detection
+        // Card-like color detection
         const isCardColor = (
-          (r > 60 && g > 60 && b > 60) || // Light colors (white, silver, light gray)
-          (r < 100 && g < 100 && b < 100) || // Dark colors (black, navy, dark gray)
+          (r > 60 && g > 60 && b > 60) || // Light colors
+          (r < 100 && g < 100 && b < 100) || // Dark colors
           (r > 100 && g < 70 && b < 70) || // Red tones
           (r < 70 && g < 70 && b > 100) || // Blue tones
-          (r > 100 && g > 100 && b < 70) || // Yellow/cream tones
-          (Math.abs(r - g) < 30 && Math.abs(g - b) < 30 && Math.abs(r - b) < 30) // Neutral colors
+          (Math.abs(r - g) < 30 && Math.abs(g - b) < 30) // Neutral colors
         )
         
         if (isCardColor) {
           cardPixels++
         }
         
-        // More sensitive edge detection
+        // Rupay-specific color detection (blue-green tones)
+        if (r < 100 && g > 120 && b > 120) {
+          rupayPixels++
+        }
+        
+        // Edge detection
         if (i > 0 && i < data.length - 4) {
           const colorDiff = Math.abs(r - data[i - 4]) + 
                           Math.abs(g - data[i - 3]) + 
                           Math.abs(b - data[i - 2])
-          if (colorDiff > 20) { // Lower threshold for edge detection
+          if (colorDiff > 20) {
             edgePixels++
           }
         }
@@ -214,45 +413,91 @@ export default function ARScene() {
       
       const cardRatio = cardPixels / totalPixels
       const edgeRatio = edgePixels / totalPixels
+      const rupayRatio = rupayPixels / totalPixels
       
-      console.log(`Detection results - Card ratio: ${cardRatio.toFixed(3)}, Edge ratio: ${edgeRatio.toFixed(3)}`)
-      
-      // More sensitive detection logic with lower thresholds
-      if (cardRatio > 0.15 && edgeRatio > 0.02) { // Lower thresholds for better detection
-        // Determine side based on brightness
-        let avgBrightness = 0
-        let pixelCount = 0
+      // Enhanced detection logic for Rupay cards
+      if (cardRatio > 0.15 && edgeRatio > 0.02) {
+        const detectedSide = 'front' // Assume front for now
         
-        for (let i = 0; i < data.length; i += 4) {
-          avgBrightness += (data[i] + data[i + 1] + data[i + 2]) / 3
-          pixelCount++
-        }
+        // Calculate card position and dimensions
+        const cardX = centerX
+        const cardY = centerY
+        const cardWidth = detectionWidth * 0.8
+        const cardHeight = cardWidth * 0.63 // Standard card aspect ratio
         
-        avgBrightness /= pixelCount
-        const detectedSide = avgBrightness < 120 ? 'back' : 'front' // Adjusted brightness threshold
-        
-        console.log(`Card detected! Side: ${detectedSide}, Brightness: ${avgBrightness.toFixed(1)}`)
-        setProcessingState('completed')
+        setCardPosition({ x: cardX, y: cardY })
+        setCardDimensions({ width: cardWidth, height: cardHeight })
         
         return { 
           detected: true, 
           side: detectedSide, 
           confidence: (cardRatio + edgeRatio) / 2,
+          isRupay: rupayRatio > 0.05,
           area: { x: startX, y: startY, width: detectionWidth, height: detectionHeight }
         }
       }
       
-      console.log('No card detected')
-      setProcessingState('idle')
-      return { detected: false, side: 'none', confidence: 0, area: null }
+      return { detected: false, side: 'none', confidence: 0, isRupay: false, area: null }
     } catch (err) {
       console.error('Card detection error:', err)
-      setProcessingState('failed')
-      return { detected: false, side: 'none', confidence: 0, area: null }
+      return { detected: false, side: 'none', confidence: 0, isRupay: false, area: null }
     }
   }, [])
 
-  // Process camera feed for card detection
+  // Rapid screenshot capture for OCR
+  const startRapidScreenshots = useCallback(() => {
+    if (!canvasRef.current || !videoRef.current) return
+
+    const captureScreenshot = async () => {
+      if (!canvasRef.current || !videoRef.current || !isCardDetected) return
+
+      try {
+        const canvas = canvasRef.current
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return
+
+        // Set canvas size to match video
+        canvas.width = videoRef.current.videoWidth
+        canvas.height = videoRef.current.videoHeight
+
+        // Draw current video frame
+        ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height)
+
+        // Convert to blob for OCR
+        const blob = await new Promise<Blob>((resolve) => {
+          canvas.toBlob((blob) => {
+            if (blob) resolve(blob)
+          }, 'image/jpeg', 0.9)
+        })
+
+        const file = new File([blob], 'card-frame.jpg', { type: 'image/jpeg' })
+        
+        // Run OCR
+        const ocr = await runOCR(file)
+        
+        if (ocr.confidence > 30 && ocr.parsed.cardNumber) {
+          console.log('Card detected via OCR:', ocr.parsed)
+          setScannedCard({
+            ...ocr.parsed,
+            cardType: ocr.parsed.cardNumber?.startsWith('6') ? 'rupay' : 'visa',
+            metadata: {
+              timestamp: Date.now(),
+              confidence: ocr.confidence,
+              detectionMethod: 'RapidOCR'
+            }
+          })
+        }
+      } catch (err) {
+        console.error('Screenshot OCR error:', err)
+      }
+    }
+
+    // Capture screenshots every 1 second when card is detected
+    const interval = setInterval(captureScreenshot, 1000)
+    setScreenshotInterval(interval)
+  }, [isCardDetected, setScannedCard])
+
+  // Process camera feed for real-time card detection
   const processCameraFeed = useCallback(() => {
     if (!videoRef.current || !canvasRef.current || !isStreaming) return
     
@@ -270,107 +515,78 @@ export default function ARScene() {
         // Draw video frame
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
         
-        // ALWAYS draw detection guide rectangle - MAKE IT SUPER VISIBLE!
+        // Draw detection guide
         const centerX = canvas.width / 2
         const centerY = canvas.height / 2
-        const guideWidth = canvas.width * 0.6
-        const guideHeight = canvas.height * 0.4
+        const guideWidth = canvas.width * 0.7
+        const guideHeight = canvas.height * 0.5
         const guideX = centerX - guideWidth / 2
         const guideY = centerY - guideHeight / 2
         
-        // Make the dotted rectangle EXTREMELY visible
+        // Detection guide rectangle
         ctx.strokeStyle = '#00ff00'
-        ctx.lineWidth = 8
+        ctx.lineWidth = 4
         ctx.setLineDash([20, 15])
         ctx.strokeRect(guideX, guideY, guideWidth, guideHeight)
         ctx.setLineDash([])
         
-        // Add guide text with maximum visibility
+        // Guide text
         ctx.fillStyle = '#00ff00'
-        ctx.font = 'bold 28px Arial'
+        ctx.font = 'bold 24px Arial'
         ctx.textAlign = 'center'
         ctx.strokeStyle = '#000000'
-        ctx.lineWidth = 4
-        ctx.strokeText('Place Credit Card Here', centerX, guideY - 40)
-        ctx.fillText('Place Credit Card Here', centerX, guideY - 40)
-        
-        // Add additional visual guides
-        ctx.strokeStyle = '#00ff00'
         ctx.lineWidth = 3
-        ctx.beginPath()
-        ctx.moveTo(guideX, guideY + guideHeight + 20)
-        ctx.lineTo(guideX + guideWidth, guideY + guideHeight + 20)
-        ctx.stroke()
+        ctx.strokeText('Place Rupay Credit Card Here', centerX, guideY - 40)
+        ctx.fillText('Place Rupay Credit Card Here', centerX, guideY - 40)
         
-        // Detect card in the frame
+        // Detect card
         const detection = detectCard(ctx, canvas.width, canvas.height)
         
         if (detection.detected) {
-          console.log('Setting physical card visible')
-          setIsPhysicalCardVisible(true)
-          setCardDetectionMode(detection.side as 'front' | 'back')
-          
-          // Update scanned card data based on detection
-          if (detection.side === 'front' && scanned) {
-            setScannedCardData({
-              cardNumber: scanned.cardNumber,
-              cardholderName: scanned.cardholderName,
-              bankName: scanned.bankName,
-              expiry: scanned.expiry,
-              side: 'front'
-            })
-          } else if (detection.side === 'back' && scanned) {
-            setScannedCardData({
-              cvv: scanned.cvv,
-              otherDetails: scanned.otherDetails,
-              side: 'back'
-            })
+          if (!isCardDetected) {
+            setIsCardDetected(true)
+            console.log('Card detected! Starting rapid screenshots...')
+            startRapidScreenshots()
           }
           
-          // Highlight detection area with bright green
+          // Highlight detection area
           if (detection.area) {
-            ctx.strokeStyle = '#00ff00'
-            ctx.lineWidth = 10
+            ctx.strokeStyle = detection.isRupay ? '#00ff00' : '#ffff00'
+            ctx.lineWidth = 8
             ctx.setLineDash([])
             ctx.strokeRect(detection.area.x, detection.area.y, detection.area.width, detection.area.height)
             
-            // Add "CARD DETECTED!" text
-            ctx.fillStyle = '#00ff00'
-            ctx.font = 'bold 32px Arial'
+            // Detection status text
+            const statusText = detection.isRupay ? '✅ RUPAY CARD DETECTED!' : '✅ CARD DETECTED!'
+            ctx.fillStyle = detection.isRupay ? '#00ff00' : '#ffff00'
+            ctx.font = 'bold 28px Arial'
             ctx.textAlign = 'center'
             ctx.strokeStyle = '#000000'
             ctx.lineWidth = 4
-            ctx.strokeText('✅ CARD DETECTED!', centerX, guideY - 80)
-            ctx.fillText('✅ CARD DETECTED!', centerX, guideY - 80)
+            ctx.strokeText(statusText, centerX, guideY - 80)
+            ctx.fillText(statusText, centerX, guideY - 80)
           }
         } else {
-          console.log('Setting physical card not visible')
-          setIsPhysicalCardVisible(false)
-          setCardDetectionMode('none')
+          if (isCardDetected) {
+            setIsCardDetected(false)
+            if (screenshotInterval) {
+              clearInterval(screenshotInterval)
+              setScreenshotInterval(null)
+            }
+          }
         }
         
-        // Add detection status overlay with better visibility
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.9)'
-        ctx.fillRect(10, 10, 400, 160)
+        // Status overlay
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.8)'
+        ctx.fillRect(10, 10, 350, 120)
         ctx.fillStyle = '#ffffff'
-        ctx.font = 'bold 18px Arial'
+        ctx.font = 'bold 16px Arial'
         ctx.textAlign = 'left'
         
         ctx.fillText(`Card Detection: ${detection.detected ? '✅ DETECTED' : '❌ NOT DETECTED'}`, 20, 35)
-        ctx.fillText(`Side: ${detection.side.toUpperCase()}`, 20, 60)
+        ctx.fillText(`Card Type: ${detection.isRupay ? '🟢 RUPAY' : '⚪ UNKNOWN'}`, 20, 60)
         ctx.fillText(`Confidence: ${(detection.confidence * 100).toFixed(1)}%`, 20, 85)
-        ctx.fillText(`Status: ${processingState.toUpperCase()}`, 20, 110)
-        
-        if (processingState === 'detecting') {
-          ctx.fillText(`Progress: ${detectionProgress.toFixed(1)}%`, 20, 135)
-        }
-        
-        // Add debug info
-        ctx.fillStyle = '#ffff00'
-        ctx.font = '14px Arial'
-        ctx.fillText(`Debug: isPhysicalCardVisible=${isPhysicalCardVisible}`, 20, 160)
-        ctx.fillText(`Debug: show3D=${show3D}`, 20, 180)
-        ctx.fillText(`Debug: processingState=${processingState}`, 20, 200)
+        ctx.fillText(`Status: ${isCardDetected ? 'TRACKING' : 'SEARCHING'}`, 20, 110)
       }
       
       if (isStreaming) {
@@ -379,27 +595,24 @@ export default function ARScene() {
     }
     
     drawFrame()
-  }, [detectCard, isStreaming, scanned, processingState, detectionProgress, isPhysicalCardVisible, show3D])
+  }, [detectCard, isStreaming, isCardDetected, screenshotInterval, startRapidScreenshots])
 
   useEffect(() => {
-    // Check for camera and WebGL support
+    // Check for WebAR support
     const checkARSupport = async () => {
       try {
         setError(null)
         
-        // Check WebGL support
-        if (!checkWebGLSupport()) {
-          setError('WebGL is not supported in this browser')
+        if (!checkWebARSupport()) {
+          setError('WebAR is not supported in this browser')
           return
         }
 
-        // Check if getUserMedia is supported
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           setError('Camera access not supported in this browser')
           return
         }
 
-        // Check camera permissions
         const permission = await checkCameraPermissions()
         setCameraPermission(permission)
         
@@ -420,19 +633,22 @@ export default function ARScene() {
     }
 
     checkARSupport()
-  }, [checkWebGLSupport, checkCameraPermissions])
+  }, [checkWebARSupport, checkCameraPermissions])
+
+  // Initialize overlays when card is detected
+  useEffect(() => {
+    if (isCardDetected && cardPosition && cardDimensions && overlays.length === 0) {
+      initializeOverlays()
+    }
+  }, [isCardDetected, cardPosition, cardDimensions, overlays.length, initializeOverlays])
 
   const startAR = async () => {
     if (!videoRef.current) return
     
     try {
       setError(null)
-      setProcessingState('idle')
-      setDetectionProgress(0)
-      setIsPhysicalCardVisible(false) // Reset state
-      console.log('Starting AR...')
+      setIsProcessing(true)
       
-      // Request camera access with specific constraints
       const stream = await navigator.mediaDevices.getUserMedia({ 
         video: { 
           width: { ideal: 1280, max: 1920 },
@@ -443,13 +659,10 @@ export default function ARScene() {
         audio: false
       })
       
-      console.log('Camera stream obtained:', stream)
-      
       if (videoRef.current) {
         videoRef.current.srcObject = stream
         videoRef.current.play()
         
-        // Wait for video to be ready
         await new Promise((resolve) => {
           if (videoRef.current) {
             videoRef.current.onloadedmetadata = resolve
@@ -457,7 +670,7 @@ export default function ARScene() {
         })
         
         setIsStreaming(true)
-        setShow3D(true)
+        setIsARActive(true)
         console.log('AR started successfully')
         
         // Start card detection
@@ -465,7 +678,7 @@ export default function ARScene() {
       }
     } catch (err) {
       console.error('Error starting AR:', err)
-      setProcessingState('failed')
+      setIsProcessing(false)
       if (err instanceof Error) {
         if (err.name === 'NotAllowedError') {
           setError('Camera permission denied. Please allow camera access and try again.')
@@ -473,8 +686,6 @@ export default function ARScene() {
           setError('No camera found on this device.')
         } else if (err.name === 'NotSupportedError') {
           setError('Camera not supported on this device.')
-        } else if (err.name === 'NotReadableError') {
-          setError('Camera is already in use by another application.')
         } else {
           setError(`Failed to start AR: ${err.message}`)
         }
@@ -489,22 +700,26 @@ export default function ARScene() {
       const stream = videoRef.current.srcObject as MediaStream
       stream.getTracks().forEach(track => {
         track.stop()
-        console.log('Camera track stopped:', track.label)
       })
       videoRef.current.srcObject = null
-      setIsStreaming(false)
-      setShow3D(false)
-      setIsPhysicalCardVisible(false)
-      setCardDetectionMode('none')
-      setProcessingState('idle')
-      setDetectionProgress(0)
-      console.log('AR stopped')
     }
-  }, [])
+    
+    if (screenshotInterval) {
+      clearInterval(screenshotInterval)
+      setScreenshotInterval(null)
+    }
+    
+    setIsStreaming(false)
+    setIsARActive(false)
+    setIsCardDetected(false)
+    setIsProcessing(false)
+    setCardPosition(null)
+    setCardDimensions(null)
+  }, [screenshotInterval])
 
   const goBack = () => {
     stopAR()
-    window.location.reload()
+    onExit()
   }
 
   if (error) {
@@ -514,7 +729,7 @@ export default function ARScene() {
           <h2>AR Not Available</h2>
           <p className="error-message">{error}</p>
           <button onClick={goBack} className="close-button">
-            Back to 3D Mode
+            Back to Main
           </button>
         </div>
       </div>
@@ -528,7 +743,7 @@ export default function ARScene() {
           <h2>Checking AR Support...</h2>
           <p>Please wait while we check your device capabilities</p>
           <div style={{ marginTop: 20 }}>
-            <p>WebGL: {checkWebGLSupport() ? '✅ Supported' : '❌ Not Supported'}</p>
+            <p>WebAR: {checkWebARSupport() ? '✅ Supported' : '❌ Not Supported'}</p>
             <p>Camera: {cameraPermission === 'granted' ? '✅ Granted' : cameraPermission === 'denied' ? '❌ Denied' : '⏳ Checking...'}</p>
           </div>
         </div>
@@ -546,7 +761,7 @@ export default function ARScene() {
           Stop AR
         </button>
         <button onClick={goBack}>
-          Back to 3D
+          Back to Main
         </button>
       </div>
 
@@ -577,53 +792,39 @@ export default function ARScene() {
           height={720}
         />
         
-        {/* Full 3D Scene - Only show when no physical card detected AND scanning completed */}
-        {show3D && isStreaming && !isPhysicalCardVisible && processingState === 'completed' && (
-          <div style={{
+        {/* AR Overlays Container */}
+        <div
+          ref={overlayContainerRef}
+          style={{
             position: 'absolute',
             top: 0,
             left: 0,
             width: '100%',
             height: '100%',
             zIndex: 1002,
-            pointerEvents: 'none'
-          }}>
-            <Canvas
-              camera={{ position: [0, 0, 5], fov: 75 }}
-              style={{ background: 'transparent' }}
-              gl={{ 
-                powerPreference: 'high-performance',
-                antialias: true,
-                alpha: true,
-                preserveDrawingBuffer: false
-              }}
-            >
-              <ambientLight intensity={0.6} />
-              <directionalLight position={[10, 10, 5]} intensity={1} />
-              <pointLight position={[-10, -10, -5]} intensity={0.5} />
-              
-              <Suspense fallback={null}>
-                <ARCard3D 
-                  isPhysicalCardVisible={isPhysicalCardVisible}
-                  scannedCard={scannedCardData}
-                  processingState={processingState}
-                />
-              </Suspense>
-              
-              {/* Full 3D controls - card can move anywhere in space */}
-              <OrbitControls 
-                enableZoom={true}
-                enablePan={true}
-                enableRotate={true}
-                autoRotate={true}
-                autoRotateSpeed={0.5}
-                minDistance={1}
-                maxDistance={20}
-                target={[0, 0, 0]}
+            pointerEvents: 'auto'
+          }}
+        >
+          {/* Card Overlays */}
+          {overlays.map((overlay) => (
+            <AROverlay
+              key={overlay.id}
+              overlay={overlay}
+              onClick={() => toggleOverlay(overlay.id)}
+            />
+          ))}
+          
+          {/* Expanded Overlays */}
+          {overlays.map((overlay) => 
+            overlay.isExpanded ? (
+              <ExpandedOverlay
+                key={`expanded-${overlay.id}`}
+                overlay={overlay}
+                onClose={() => toggleOverlay(overlay.id)}
               />
-            </Canvas>
-          </div>
-        )}
+            ) : null
+          )}
+        </div>
         
         {/* AR Status Overlay */}
         {isStreaming && (
@@ -643,23 +844,23 @@ export default function ARScene() {
                 width: '12px',
                 height: '12px',
                 borderRadius: '50%',
-                background: isPhysicalCardVisible ? '#00ff00' : '#ffff00',
+                background: isCardDetected ? '#00ff00' : '#ffff00',
                 animation: 'pulse 2s infinite'
               }} />
               <span style={{ fontWeight: 'bold' }}>
-                {isPhysicalCardVisible ? 'PHYSICAL CARD' : '3D CARD'}
+                {isCardDetected ? 'CARD TRACKING' : 'SEARCHING FOR CARD'}
               </span>
             </div>
             <div style={{ fontSize: '12px', lineHeight: '1.4' }}>
-              <p><strong>Mode:</strong> {cardDetectionMode.toUpperCase()}</p>
-              <p><strong>Status:</strong> {processingState.toUpperCase()}</p>
-              {processingState === 'detecting' && (
-                <p><strong>Progress:</strong> {detectionProgress.toFixed(1)}%</p>
+              <p><strong>Status:</strong> {isCardDetected ? 'ACTIVE' : 'SCANNING'}</p>
+              {scannedCard && (
+                <>
+                  <p><strong>Card Type:</strong> {scannedCard.cardType?.toUpperCase() || 'UNKNOWN'}</p>
+                  <p><strong>Number:</strong> {scannedCard.cardNumber || 'Not detected'}</p>
+                  <p><strong>Name:</strong> {scannedCard.cardholderName || 'Not detected'}</p>
+                </>
               )}
-              {scannedCardData && (
-                <p><strong>Data:</strong> {scannedCardData.side} side loaded</p>
-              )}
-              <p><strong>Debug:</strong> 3D Visible: {(!isPhysicalCardVisible).toString()}</p>
+              <p><strong>Overlays:</strong> {overlays.length} active</p>
             </div>
           </div>
         )}
@@ -676,45 +877,27 @@ export default function ARScene() {
             zIndex: 1002,
             maxWidth: '600px'
           }}>
-            <h2>Advanced AR Card Experience</h2>
+            <h2>Rupay AR Card Experience</h2>
             <p>Click "Start AR" to begin intelligent card detection</p>
             <div style={{ marginTop: 20, padding: 20, background: 'rgba(255,255,255,0.1)', borderRadius: 8 }}>
               <h3>How It Works:</h3>
               <ul style={{ textAlign: 'left', lineHeight: '1.6' }}>
-                <li><strong>Green Dotted Box:</strong> Place your credit card in this area</li>
+                <li><strong>Green Dotted Box:</strong> Place your Rupay credit card in this area</li>
                 <li><strong>Card Detection:</strong> App automatically detects card presence</li>
-                <li><strong>Side Recognition:</strong> Identifies front vs. back automatically</li>
-                <li><strong>Data Extraction:</strong> Uses your scanned OCR data</li>
-                <li><strong>3D Rendering:</strong> Shows 3D card when physical card removed</li>
+                <li><strong>Rupay Recognition:</strong> Identifies Rupay cards specifically</li>
+                <li><strong>Interactive Overlays:</strong> Tap bubbles to see card details</li>
+                <li><strong>Real-time Updates:</strong> Live information from your card</li>
               </ul>
             </div>
             <div style={{ marginTop: 20, padding: 20, background: 'rgba(255,255,255,0.1)', borderRadius: 8 }}>
-              <h3>Processing States:</h3>
+              <h3>Available Overlays:</h3>
               <ul style={{ textAlign: 'left', lineHeight: '1.6' }}>
-                <li><strong>IDLE:</strong> Ready for card detection</li>
-                <li><strong>DETECTING:</strong> Analyzing camera feed</li>
-                <li><strong>PROCESSING:</strong> Extracting card data</li>
-                <li><strong>COMPLETED:</strong> Card successfully detected</li>
-                <li><strong>FAILED:</strong> Detection error occurred</li>
+                <li><strong>🎁 Perks:</strong> View card benefits and rewards</li>
+                <li><strong>💰 Balance:</strong> Check account balance and limits</li>
+                <li><strong>📊 Transactions:</strong> See recent transaction history</li>
+                <li><strong>👤 User Details:</strong> View cardholder information</li>
               </ul>
             </div>
-            <div style={{ marginTop: 20, padding: 20, background: 'rgba(255,255,255,0.1)', borderRadius: 8 }}>
-              <h3>System Status:</h3>
-              <p>WebGL: {checkWebGLSupport() ? '✅ Ready' : '❌ Not Available'}</p>
-              <p>Camera: {cameraPermission === 'granted' ? '✅ Ready' : cameraPermission === 'denied' ? '❌ Permission Denied' : '⏳ Checking...'}</p>
-            </div>
-            {scanned && (
-              <div className="detection-result">
-                <h3>Scanned Data:</h3>
-              <div style={{ marginTop: 20, padding: 20, background: 'rgba(255,255,255,0.1)', borderRadius: 8 }}>
-                <h3>Scanned Data Available:</h3>
-                <p>Card: {scanned.cardNumber || number}</p>
-                <p>Name: {scanned.cardholderName || name}</p>
-                {scanned.bankName && <p>Bank: {scanned.bankName}</p>}
-                {scanned.expiry && <p>Expiry: {scanned.expiry}</p>}
-                {scanned.cvv && <p>CVV: {scanned.cvv}</p>}
-              </div>
-            )}
           </div>
         )}
       </div>

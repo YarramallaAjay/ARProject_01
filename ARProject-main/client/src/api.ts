@@ -1,36 +1,122 @@
-// For now, we'll work without a backend API
-// The app will function with local state management only
+// API client for Rupay AR Card Scanner
+const API_BASE_URL = 'http://localhost:5180/api'
 
-export type Preset = { id: string; name: string; number: string; theme: string }
-
-// Use environment variable for API base URL, fallback to localhost for development
-const BASE = import.meta.env.VITE_API_URL || 'http://localhost:5180'
-export async function listPresets(): Promise<any[]> {
-  // Return empty array since no backend is available
-  console.log('Backend not available - using local state only')
-  return []
+export interface CardPerk {
+  id: number
+  name: string
+  description: string
+  icon: string
 }
 
-export async function savePreset(preset: any): Promise<boolean> {
-  // Store in localStorage since no backend is available
+export interface CardBalance {
+  currentBalance: number
+  availableCredit: number
+  creditLimit: number
+  dueDate: string
+  minimumDue: number
+}
+
+export interface CardTransaction {
+  id: number
+  merchant: string
+  amount: number
+  date: string
+  category: string
+}
+
+export interface UserDetails {
+  name: string
+  cardType: string
+  memberSince: string
+  status: string
+  cardNumber: string
+  expiryDate: string
+}
+
+export interface CardData {
+  perks: CardPerk[]
+  balance: CardBalance
+  transactions: CardTransaction[]
+  userDetails: UserDetails
+}
+
+// Fetch card perks
+export async function fetchCardPerks(cardType: string = 'rupay'): Promise<CardPerk[]> {
   try {
-    const existing = JSON.parse(localStorage.getItem('cardPresets') || '[]')
-    const updated = [...existing, { ...preset, id: Date.now().toString() }]
-    localStorage.setItem('cardPresets', JSON.stringify(updated))
-    console.log('Preset saved to localStorage:', preset)
-    return true
+    const response = await fetch(`${API_BASE_URL}/card/${cardType}/perks`)
+    if (!response.ok) {
+      throw new Error(`Failed to fetch perks: ${response.statusText}`)
+    }
+    return await response.json()
   } catch (error) {
-    console.error('Failed to save preset to localStorage:', error)
-    return false
+    console.error('Error fetching card perks:', error)
+    throw error
   }
 }
 
-export async function loadLocalPresets(): Promise<any[]> {
+// Fetch card balance
+export async function fetchCardBalance(cardType: string = 'rupay'): Promise<CardBalance> {
   try {
-    const presets = JSON.parse(localStorage.getItem('cardPresets') || '[]')
-    return presets
+    const response = await fetch(`${API_BASE_URL}/card/${cardType}/balance`)
+    if (!response.ok) {
+      throw new Error(`Failed to fetch balance: ${response.statusText}`)
+    }
+    return await response.json()
   } catch (error) {
-    console.error('Failed to load presets from localStorage:', error)
-    return []
+    console.error('Error fetching card balance:', error)
+    throw error
+  }
+}
+
+// Fetch recent transactions
+export async function fetchRecentTransactions(cardType: string = 'rupay', limit: number = 5): Promise<CardTransaction[]> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/card/${cardType}/transactions?limit=${limit}`)
+    if (!response.ok) {
+      throw new Error(`Failed to fetch transactions: ${response.statusText}`)
+    }
+    return await response.json()
+  } catch (error) {
+    console.error('Error fetching transactions:', error)
+    throw error
+  }
+}
+
+// Fetch user details
+export async function fetchUserDetails(cardType: string = 'rupay'): Promise<UserDetails> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/card/${cardType}/user`)
+    if (!response.ok) {
+      throw new Error(`Failed to fetch user details: ${response.statusText}`)
+    }
+    return await response.json()
+  } catch (error) {
+    console.error('Error fetching user details:', error)
+    throw error
+  }
+}
+
+// Fetch all card data
+export async function fetchAllCardData(cardType: string = 'rupay'): Promise<CardData> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/card/${cardType}`)
+    if (!response.ok) {
+      throw new Error(`Failed to fetch card data: ${response.statusText}`)
+    }
+    return await response.json()
+  } catch (error) {
+    console.error('Error fetching all card data:', error)
+    throw error
+  }
+}
+
+// Health check
+export async function checkAPIHealth(): Promise<boolean> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/health`)
+    return response.ok
+  } catch (error) {
+    console.error('API health check failed:', error)
+    return false
   }
 } 
